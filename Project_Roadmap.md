@@ -22,6 +22,39 @@ WinUI 3 + Win2D 리치텍스트 에디터. `AvaloniaRichEditor`의 WinUI 포트�
 | AOT | self-contained 게시 성공(2026-09-29): 네이티브 exe **15.2MB**, 게시 **74.7MB**(pdb 제외), CoreCLR·관리 dll 없음 |
 | 공개 표면 | **670**줄 — `PublicAPI.Shipped.txt`로 추적, 1.3.0은 추가 + **개명 하나**(`TextForeground`→`DefaultForeground`, SemVer 예외로 CHANGELOG에 기록), Unshipped 비어 있음 |
 
+### 표 리사이즈 중 키 (2026-12-18, 미릴리스, 브랜치 `claude/pointer-gesture`) — 상류에서 먼저 재현, 같은 수정
+- 표를 선택한 채 열 경계를 잡고 Delete: 표는 지워지는데 제스처가 남아 다음 이동이 지워진 표에 폭을 씀(150→190, 중첩 90→130), 미뤄 둔
+  Undo 체크포인트가 지운 뒤에 빈 단계로 들어가 Undo 한 번으로 표가 안 돌아옴.
+- 수정: `EndResizeOnKey` — 수식 키만이 아닌 키는 그림·열·행 리사이즈를 `Finish*`로(놓기와 같게 `StatusChanged` 포함) 끝낸다. 위치는
+  `HandleObjectSelectionKey` 첫 줄: `OnEditorKeyDown`은 `KeyRoutedEventArgs`를 만들 수 없어 테스트가 못 닿고, 공통 키 진입점이 따로 없다.
+  AltGr 검사 뒤 모든 키가 맨 먼저 거치는 단계다. 수식 키(Ctrl·Shift·Alt·Win)만은 끝내지 않는다(끄는 중 Ctrl을 눌러도 끌기는 그대로).
+- 회귀 2건(최상위·중첩), 호출을 빼면 2건 빨강. 관련 클래스 120건 초록.
+- 틈 해결(같은 날, 별도 커밋): 키로 끝난 리사이즈의 놓기가 일반 놓기 경로를 타, 포맷 페인터가 켜져 있고 텍스트 선택이 있으면(끄는
+  중 Shift+→) 그 선택에 서식을 칠했다. 상류는 키로 끝나면 제스처가 None이라 놓기에서 아무것도 안 한다(페인터는 끌어 선택 끝에서만).
+  `_resizeEndedByKey`(키가 끝낼 때 켜고, 누를 때마다 끔)를 보고 그 놓기는 페인터를 건너뛴다. 회귀 1건
+  (`ControlPointerSequenceTests.AReleaseAfterAKeyEndedAResize_DoesNotApplyThePainter`), 조건 빼면 빨강. 같은 11개 클래스 121건 초록.
+
+### 포인터 제스처를 한 값으로 (2026-12-17, 미릴리스 — 공개 API·동작 변경 없음, 브랜치 `claude/pointer-gesture`) — 상류와 같은 타입
+- 끌어 선택·그림/글자처럼 그림/열/행 리사이즈·개체 끌기·글자 끌기가 bool+대상 필드(`_isSelecting`, `_resizingImage`/`_resizingInline`,
+  `_resizingColumn`/`_resizingColTable`, `_resizingRow`/`_resizingRowTable`, `_dragUndoPending`, `_dragObject`/`_dragObjectActive`,
+  `_dragTextArmed`/`_dragTextActive`)로 다섯 파일에 흩어져 있던 것을 internal `PointerGesture`(종류+대상, 대상 없이 못 켬, 새 제스처가
+  앞 것을 끝냄, `Reset()` 하나, `UndoPending`·`DragActive` 포함)로 묶었다. 상류 AvaloniaRichEditor와 같은 이름·같은 단위 테스트
+  (`PointerGestureTests` 4건). 표 그리기 대기·포맷 페인터·IME·다음 글자 서식·열린 메뉴·개체 선택·자동 스크롤은 따로 둔다.
+  읽기 전용 전환은 전처럼 끌어 선택을 이어 간다. 리사이즈 끝은 여전히 `Finish*`가 `StatusChanged`를 올린다.
+- 테스트가 반사로 읽던 옛 필드 이름(약 30곳)은 `_gesture` 직접 접근으로 바꿨다 — 이름이 바뀌면 이제 컴파일러가 잡는다.
+  두 리사이즈를 동시에 켜던 테스트 하나(`SwitchingToReadOnly_CancelsArmedResizesAndThePainter`)는
+  그림·열 리사이즈를 차례로 켜 보도록 바꿨다(한 번에 하나라 동시 상태는 이제 만들 수 없다).
+- 반증: 배타성(새 제스처가 앞 것을 안 끝냄)·`Reset`(Undo 대기 안 비움)·읽기 전용 전환(끌어 선택도 끝냄)·모두 취소(리사이즈 안 끝냄)를
+  하나씩 망가뜨리면 각각 빨강(1·3은 새 테스트만, 2·4는 기존 테스트도). 로컬은 화면 잠김으로 클립보드·호스트 테스트가 멈춰 클래스별로
+  돌렸다: 1250건 중 실패 18건은 main과 같은 클래스(클립보드·`ControlHostSurface`·`SelectionEditRules`, 순서에 따라 흔들림), 나머지 같음.
+
+### 끌어 선택이 문서 교체를 넘어 남음 (2026-12-17, 미릴리스, 브랜치 `claude/pointer-gesture`)
+- 상류 상호작용 상태 정리(포인터 제스처 한 값으로)를 대조하다 찾았다. 포트의 `ResetInteractionState`는 끌어 선택(`_isSelecting`)과
+  자동 스크롤을 끝내지 않아, 끄는 중 문서가 바뀌면 다음 이동이 새 문서를 선택하고 타이머가 계속 굴렸다. 상류는 문서 교체 때 끝낸다.
+- 수정: 문서 교체 때 `_isSelecting = false` + `StopAutoScroll()`(읽기 전용 전환은 그대로 — `CancelAllInteractiveModes`에 넣지 않음).
+  회귀 1건, 두 줄을 하나씩 빼면 각각 빨강. 로컬은 화면 잠김으로 전체 스위트가 멈춰(클립보드·UI 대기 시간 초과, 변경 없는 기준도 같음)
+  관련 클래스 8개 95건으로 확인.
+
 ### HTML 소프트 줄바꿈 뒤 공백 왕복 (2026-12-17, 미릴리스) — 상류 퍼즈 시드 14192·19657, 상류 #121과 같은 수정
 - `PreserveDroppableSpaces`가 줄바꿈 앞 공백만 `&nbsp;`로 썼다. `"\n "`은 `<br/> `로 나가 사라졌고, 분리된 `" "` run은 1회차에
   살았다가 리더가 `"\n "`으로 합쳐 2회차에 사라졌다. 포트 퍼즈는 이 모양에 안 닿아 시드 20000에서도 초록이었다(상류 퍼즈가 잡음).

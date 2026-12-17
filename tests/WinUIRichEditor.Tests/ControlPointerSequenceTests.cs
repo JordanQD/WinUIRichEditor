@@ -237,7 +237,7 @@ public class ControlPointerSequenceTests
             ed.PointerReleasedCore(Step(new Point(edge.X + 40, edge.Y), cap));
 
             Assert.Equal(before + 40, tb.ColumnWidths[0], 1);
-            Assert.False((bool)Field(ed, "_resizingColumn")!, "still resizing after the release");
+            Assert.False(ed._gesture.ResizingColumnTable != null, "still resizing after the release");
             Assert.False(cap.Held);
             Assert.True(ed.CanUndo, "the drag left no undo step");
         });
@@ -262,7 +262,7 @@ public class ControlPointerSequenceTests
             cap.Lose();
 
             Assert.Equal(before + 30, tb.ColumnWidths[0], 1);
-            Assert.False((bool)Field(ed, "_resizingColumn")!, "still resizing after the capture was lost");
+            Assert.False(ed._gesture.ResizingColumnTable != null, "still resizing after the capture was lost");
 
             // The hover that follows must not resize anything (this is what an unended drag did).
             double after = tb.ColumnWidths[0];
@@ -350,7 +350,7 @@ public class ControlPointerSequenceTests
             ed.PointerMovedCore(Step(new Point(border.X, border.Y + 2000), cap));
             cap.Lose();
             Assert.Equal("top,T,mid,end", Shape(ed));
-            Assert.Null(Field(ed, "_dragObject"));
+            Assert.Null(ed._gesture.DraggedObject);
 
             // The same gesture, released: it moves.
             Draw(ed);
@@ -381,11 +381,11 @@ public class ControlPointerSequenceTests
             var cap = new FakeCapture(ed);
 
             ed.PointerPressedCore(Step(inside, cap));
-            Assert.True((bool)Field(ed, "_dragTextArmed")!, "the press inside the selection did not arm the drag");
+            Assert.True(ed._gesture.IsTextDrag, "the press inside the selection did not arm the drag");
             ed.PointerMovedCore(Step(target, cap));                      // past the slop: drop preview live
             cap.Lose();
 
-            Assert.False((bool)Field(ed, "_dragTextArmed")!, "the text drag survived the lost capture");
+            Assert.False(ed._gesture.IsTextDrag, "the text drag survived the lost capture");
 
             // What that costs when it survives: the user's next click drops the text.
             string before = ed.GetPlainText();
@@ -430,7 +430,7 @@ public class ControlPointerSequenceTests
             ed.PointerReleasedCore(Step(new Point(grip.X + 60, grip.Y + 40), cap));
             double resized = img.Width;
             Assert.True(resized > 120, $"the drag did not resize the picture (width {resized})");
-            Assert.Null(Field(ed, "_resizingImage"));
+            Assert.Null(ed._gesture.ResizingImage);
             Assert.False(cap.Held);
 
             // Lost mid-drag: the size the user dragged to is kept (capture-lost FINISHES a resize), and the
@@ -442,7 +442,7 @@ public class ControlPointerSequenceTests
             cap.Lose();
             double afterLost = img.Width;
             Assert.True(afterLost > resized, "the lost capture threw away the drag");
-            Assert.Null(Field(ed, "_resizingImage"));
+            Assert.Null(ed._gesture.ResizingImage);
             ed.PointerMovedCore(Step(new Point(grip.X + 400, grip.Y + 300), cap));
             Assert.Equal(afterLost, img.Width, 1);
         });
@@ -462,7 +462,7 @@ public class ControlPointerSequenceTests
 
             ed.PointerPressedCore(Step(border, cap));
             Load(ed, Para("new file"), Para("second")); // the document the drag was about is gone
-            Assert.Null(Field(ed, "_dragObject"));
+            Assert.Null(ed._gesture.DraggedObject);
 
             ed.PointerMovedCore(Step(new Point(border.X, border.Y + 500), cap));
             ed.PointerReleasedCore(Step(new Point(border.X, border.Y + 500), cap));
@@ -486,11 +486,11 @@ public class ControlPointerSequenceTests
             var cap = new FakeCapture(ed);
 
             ed.PointerPressedCore(Step(DocPointOf(ed, new TextPointer(paras[0], 6)), cap));
-            Assert.True((bool)Field(ed, "_dragTextArmed")!);
+            Assert.True(ed._gesture.IsTextDrag);
 
             Load(ed, Para("new file"));
 
-            Assert.False((bool)Field(ed, "_dragTextArmed")!, "the text drag survived the document swap");
+            Assert.False(ed._gesture.IsTextDrag, "the text drag survived the document swap");
             Assert.Null(Field(ed, "_dropPreview"));
         });
     }
@@ -534,7 +534,7 @@ public class ControlPointerSequenceTests
             var cap = new FakeCapture(ed);
 
             ed.PointerPressedCore(Step(inside, cap));
-            Assert.True((bool)Field(ed, "_dragTextArmed")!, "the press inside the selection did not arm the drag");
+            Assert.True(ed._gesture.IsTextDrag, "the press inside the selection did not arm the drag");
             ed.PointerMovedCore(Step(target, cap, ctrl: true));
             ed.PointerReleasedCore(Step(target, cap, ctrl: true));
 
@@ -786,6 +786,73 @@ public class ControlPointerSequenceTests
                 ed.ViewMode = RichEditorViewMode.Continuous;
                 ed.PageSize = RichEditorPageSize.Continuous;
             }
+        });
+    }
+
+    // ---- a document swap ends a drag-select --------------------------------------------------------
+
+    // A host that loads a file — or an undo, which swaps in a snapshot — while the user is drag-selecting: the
+    // drag belongs to the document being left. It stayed on (ResetInteractionState ended every other drag but not
+    // this one), so the next move went on selecting in the NEW document from its start, and the auto-scroll timer
+    // kept scrolling it. Upstream ends it with the document.
+    [Fact]
+    public void ADocumentSwap_EndsADragSelect_AndItsAutoScroll()
+    {
+        Hosted(ed =>
+        {
+            Load(ed, Para("the first line of the document being left"), Para("b"), Para("c"));
+            var cap = new FakeCapture(ed);
+            var at = CaretPoint(ed);
+            ed.PointerPressedCore(Step(new Point(at.X + 2, at.Y + 4), cap));
+            Assert.True(ed._gesture.IsSelecting, "the press did not start a drag-select");
+            ed.PointerMovedCore(Step(new Point(at.X + 2, at.Y + 5000), cap)); // past the viewport's bottom
+            Assert.NotEqual(0.0, (double)Field(ed, "_autoScrollVel")!);
+
+            Load(ed, Para("the first line of the document just opened"), Para("y"));
+            Assert.Equal(0.0, (double)Field(ed, "_autoScrollVel")!);
+            ed.PointerMovedCore(Step(new Point(at.X + 120, at.Y + 4), cap));
+            Assert.False(ed.HasSelection, "a move after the swap went on selecting in the new document");
+            ed.PointerReleasedCore(Step(new Point(at.X + 120, at.Y + 4), cap));
+            Assert.False(ed.HasSelection);
+        });
+    }
+
+    // ---- a key ends a resize; its release is no drag-select ------------------------------------------
+
+    // A key ends a column drag the way a release does (EndResizeOnKey). The release that follows then found nothing
+    // live and took the plain release path, which applies an armed format painter to the selection — so with the
+    // painter armed and text selected (Shift+→ while dragging), letting go of a COLUMN EDGE painted the text. The
+    // painter belongs to the end of a drag-select (upstream applies it only there): a press that began a resize does not.
+    [Fact]
+    public void AReleaseAfterAKeyEndedAResize_DoesNotApplyThePainter()
+    {
+        Hosted(ed =>
+        {
+            Load(ed, Para("top text"), Table(), Para("end"));
+            var tb = ed.Document!.Blocks.OfType<TableBlock>().Single();
+            var top = (Paragraph)ed.Document.Blocks[0];
+            T.GetField("_caret", NP)!.SetValue(ed, new TextPointer(top, 3));
+            T.GetField("_selStart", NP)!.SetValue(ed, new TextPointer(top, 0));
+            T.GetField("_selEnd", NP)!.SetValue(ed, new TextPointer(top, 3));
+            ed.StartFormatPainter();
+            try
+            {
+                Assert.True(ed.IsFormatPainterActive);
+                var edge = ColumnEdge(ed, tb, 0);
+                var cap = new FakeCapture(ed);
+
+                ed.PointerPressedCore(Step(edge, cap));
+                Assert.NotNull(ed._gesture.ResizingColumnTable);
+                Call(ed, "HandleObjectSelectionKey", Windows.System.VirtualKey.Right, false, true); // Shift+→ mid-drag
+                Call(ed, "MoveCaretRight", true);
+                Assert.Null(ed._gesture.ResizingColumnTable);
+                Assert.True(ed.HasSelection, "there is no selection to paint — this test proves nothing");
+
+                ed.PointerReleasedCore(Step(edge, cap));
+                Assert.True(ed.IsFormatPainterActive, "letting go of the column edge applied the format painter");
+                Assert.False(cap.Held);
+            }
+            finally { ed.CancelFormatPainter(); }
         });
     }
 }
