@@ -207,6 +207,7 @@ public partial class RichEditor : ContentControl
         };
 
         Unloaded += (_, _) => { CloseOpenContextMenu(); ReleaseWhileUnloaded(); };
+        ActualThemeChanged += (_, _) => InvalidateCanvas();
         _images.OnReleased += ScheduleDeviceTrim;
 
         SetupInput();

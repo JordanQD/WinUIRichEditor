@@ -151,6 +151,8 @@ public partial class RichEditor
     // The caret color, resolved from CaretBrush.
     private Color CaretColor => BrushColor(CaretBrush, Colors.Black);
 
+    private bool IsLightVisualTheme => _printMode || PagedChrome || ActualTheme == ElementTheme.Light;
+
     private Color ChecklistCheckedColor
     {
         get
@@ -171,35 +173,47 @@ public partial class RichEditor
                 return scb.Color;
             if (TryResolveThemeColor("TextOnAccentFillColorPrimaryBrush", null) is { } contrast)
                 return contrast;
-            return Colors.White;
+            return IsLightVisualTheme ? Colors.White : Colors.Black;
         }
     }
 
-    private static Color? TryResolveThemeColor(string brushKey, string? colorKey)
-    {
-        var resources = Application.Current?.Resources;
-        if (resources == null) return null;
-        if (resources.TryGetValue(brushKey, out var brushObj) && brushObj is SolidColorBrush scb)
-            return scb.Color;
-        if (colorKey != null && resources.TryGetValue(colorKey, out var colorObj) && colorObj is Color c)
-            return c;
-        return null;
-    }
     private Color ChecklistBorderColor
     {
         get
         {
             if (ChecklistBorderBrush is SolidColorBrush scb)
                 return scb.Color;
-            if (TryResolveThemeColor("ControlStrongStrokeColorDefaultBrush", null) is { } stroke)
-                return stroke;
-            var fg = EffectiveTextColor;
-            return Color.FromArgb(153, fg.R, fg.G, fg.B);
+            // WinUI 3 ControlStrongStrokeColorDefaultBrush values (Light: #9B000000, Dark: #9AFFFFFF).
+            return IsLightVisualTheme
+                ? Color.FromArgb(0x9B, 0x00, 0x00, 0x00)
+                : Color.FromArgb(0x9A, 0xFF, 0xFF, 0xFF);
         }
     }
 
-    private Color? ChecklistUncheckedFillColor
-        => TryResolveThemeColor("ControlAltFillColorSecondaryBrush", null);
+    private Color ChecklistUncheckedFillColor
+        // WinUI 3 ControlAltFillColorSecondaryBrush values (Light: #06000000, Dark: #19000000).
+        => IsLightVisualTheme
+            ? Color.FromArgb(0x06, 0x00, 0x00, 0x00)
+            : Color.FromArgb(0x19, 0x00, 0x00, 0x00);
+
+    private Color? TryResolveThemeColor(string brushKey, string? colorKey)
+    {
+        var resources = Application.Current?.Resources;
+        if (resources == null) return null;
+        string themeKey = IsLightVisualTheme ? "Light" : "Dark";
+        if (resources.ThemeDictionaries.TryGetValue(themeKey, out var dictObj) && dictObj is ResourceDictionary themeDict)
+        {
+            if (themeDict.TryGetValue(brushKey, out var tb) && tb is SolidColorBrush tscb)
+                return tscb.Color;
+            if (colorKey != null && themeDict.TryGetValue(colorKey, out var tc) && tc is Color tcol)
+                return tcol;
+        }
+        if (resources.TryGetValue(brushKey, out var brushObj) && brushObj is SolidColorBrush scb)
+            return scb.Color;
+        if (colorKey != null && resources.TryGetValue(colorKey, out var colorObj) && colorObj is Color c)
+            return c;
+        return null;
+    }
 
     private static Color BrushColor(Brush? brush, Color fallback)
         => brush is SolidColorBrush scb ? scb.Color : fallback;

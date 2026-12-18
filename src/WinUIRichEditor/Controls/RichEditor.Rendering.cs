@@ -414,8 +414,8 @@ public partial class RichEditor
             if (p.IsChecked)
             {
                 ds.FillRoundedRectangle(bx, by, boxSize, boxSize, radius, radius, ChecklistCheckedColor);
-                double glyphPt = (boxSize * 0.60) * (3.0 / 4.0);
-                var glyphLayout = GetMarkerLayout("\uE73E", "Segoe Fluent Icons", glyphPt, FontWeights.Normal);
+                double glyphPt = (boxSize * 0.68) * (3.0 / 4.0);
+                var glyphLayout = GetMarkerLayout("\uE73E", "Segoe Fluent Icons", glyphPt, FontWeights.SemiBold);
                 var gb = glyphLayout.LayoutBounds;
                 float gx = bx + (boxSize - (float)gb.Width) / 2f - (float)gb.X;
                 float gy = by + (boxSize - (float)gb.Height) / 2f - (float)gb.Y + boxSize * 0.03f;
@@ -424,7 +424,8 @@ public partial class RichEditor
             else
             {
                 float inset = strokeWidth * 0.5f;
-                if (ChecklistUncheckedFillColor is { A: > 0 } fill)
+                var fill = ChecklistUncheckedFillColor;
+                if (fill.A > 0)
                     ds.FillRoundedRectangle(bx + inset, by + inset, boxSize - strokeWidth, boxSize - strokeWidth, radius, radius, fill);
                 ds.DrawRoundedRectangle(bx + inset, by + inset, boxSize - strokeWidth, boxSize - strokeWidth, radius, radius, ChecklistBorderColor, strokeWidth);
             }
