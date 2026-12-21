@@ -373,6 +373,8 @@ public partial class RichEditor
                     acc += lines[li].CharacterCount;
                 }
                 DrawOneMarker(ds, p, marker, px, oy + lineTop, lineBaseline);
+                if (p.ListType == ListKind.Checklist)
+                    break;
                 segStart = i + 1;
             }
         }

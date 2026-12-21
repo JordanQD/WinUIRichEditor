@@ -232,4 +232,132 @@ public class ChecklistEditorTests
             Assert.Equal(ListKind.None, ed.Document!.Blocks.OfType<Paragraph>().Last().ListType);
         });
     }
+
+    [Fact]
+    public void CloneParagraphRange_PreservesIsChecked()
+    {
+        var p = new Paragraph
+        {
+            ListType = ListKind.Checklist,
+            IsChecked = true,
+            Inlines = { new Run { Text = "Buy milk" } }
+        };
+        var clone = (Paragraph)T.GetMethod("CloneParagraphRange", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object[] { p, 0, 8 })!;
+        Assert.Equal(ListKind.Checklist, clone.ListType);
+        Assert.True(clone.IsChecked);
+    }
+
+    [Fact]
+    public void PasteSingleChecklistParagraphIntoEmptyLine_PreservesListAndCheckedState()
+    {
+        var ed = Shared.Value;
+        UiThread.Run(() =>
+        {
+            var doc = new FlowDocument();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(new Paragraph { Inlines = { new Run { Text = "" } } });
+            ed.Document = doc;
+            ed.FocusDocumentEnd();
+
+            var clip = new FlowDocument();
+            clip.Blocks.Clear();
+            clip.Blocks.Add(new Paragraph
+            {
+                ListType = ListKind.Checklist,
+                IsChecked = true,
+                Inlines = { new Run { Text = "Pasted item", FontSize = 11 } }
+            });
+
+            T.GetMethod("InsertDocumentAtCaret", NP)!.Invoke(ed, new object[] { clip });
+            var target = ed.Document!.Blocks.OfType<Paragraph>().First();
+            Assert.Equal(ListKind.Checklist, target.ListType);
+            Assert.True(target.IsChecked);
+            Assert.Equal("Pasted item", string.Concat(target.Inlines.OfType<Run>().Select(r => r.Text)));
+        });
+    }
+
+    [Fact]
+    public void SoftBreakInsideChecklist_HitsFirstLineOnly()
+    {
+        var ed = Shared.Value;
+        UiThread.Run(() =>
+        {
+            var doc = new FlowDocument();
+            doc.Blocks.Clear();
+            var single = new Paragraph { ListType = ListKind.Checklist, IsChecked = false, Inlines = { new Run { Text = "Line 1" } } };
+            doc.Blocks.Add(single);
+            ed.Document = doc;
+            T.GetMethod("RelayoutToViewport", NP)!.Invoke(ed, null);
+
+            const int W = 500, H = 200;
+            Rect singleBox;
+            using (var rt = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), W, H, 96))
+            using (var ds = rt.CreateDrawingSession())
+            {
+                ds.Clear(Microsoft.UI.Colors.White);
+                T.GetMethod("DrawDocument", NP)!.Invoke(ed, new object[] { ds, new Rect(0, 0, W, H) });
+                var rects = (Dictionary<Paragraph, Rect>)T.GetField("_checklistBoxRects", NP)!.GetValue(ed)!;
+                singleBox = rects[single];
+            }
+
+            var softDoc = new FlowDocument();
+            softDoc.Blocks.Clear();
+            var soft = new Paragraph { ListType = ListKind.Checklist, IsChecked = false, Inlines = { new Run { Text = "Line 1\nLine 2\nLine 3" } } };
+            softDoc.Blocks.Add(soft);
+            ed.Document = softDoc;
+            T.GetMethod("RelayoutToViewport", NP)!.Invoke(ed, null);
+
+            Rect softBox;
+            using (var rt = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), W, H, 96))
+            using (var ds = rt.CreateDrawingSession())
+            {
+                ds.Clear(Microsoft.UI.Colors.White);
+                T.GetMethod("DrawDocument", NP)!.Invoke(ed, new object[] { ds, new Rect(0, 0, W, H) });
+                var rects = (Dictionary<Paragraph, Rect>)T.GetField("_checklistBoxRects", NP)!.GetValue(ed)!;
+                softBox = rects[soft];
+            }
+
+            // Checkbox hit rect must stay on the first line (same Y as single-line item), not pushed to line 3.
+            Assert.True(Math.Abs(softBox.Y - singleBox.Y) < 2.0, $"Expected Y~{singleBox.Y}, got {softBox.Y}");
+        });
+    }
+
+    [Fact]
+    public void LargeFontSize_ChecklistGutterExpandsToPreventOverflow()
+    {
+        var ed = Shared.Value;
+        UiThread.Run(() =>
+        {
+            double prevSize = ed.DefaultFontSize;
+            try
+            {
+                ed.DefaultFontSize = 22;
+                var doc = new FlowDocument();
+                doc.Blocks.Clear();
+                var item = new Paragraph { ListType = ListKind.Checklist, IsChecked = false, Inlines = { new Run { Text = "Big" } } };
+                doc.Blocks.Add(item);
+                ed.Document = doc;
+                T.GetMethod("RelayoutToViewport", NP)!.Invoke(ed, null);
+
+                const int W = 500, H = 200;
+                using var rt = new CanvasRenderTarget(CanvasDevice.GetSharedDevice(), W, H, 96);
+                using (var ds = rt.CreateDrawingSession())
+                {
+                    ds.Clear(Microsoft.UI.Colors.White);
+                    T.GetMethod("DrawDocument", NP)!.Invoke(ed, new object[] { ds, new Rect(0, 0, W, H) });
+                }
+
+                var rects = (Dictionary<Paragraph, Rect>)T.GetField("_checklistBoxRects", NP)!.GetValue(ed)!;
+                Assert.True(rects.TryGetValue(item, out var box));
+                // Hit rect has -4 padding around bx; bx must remain >= DocContentLeft (10).
+                double bx = box.X + 4;
+                Assert.True(bx >= 9.5, $"Expected checklist box left >= 10, got {bx}");
+            }
+            finally
+            {
+                ed.DefaultFontSize = prevSize;
+            }
+        });
+    }
 }

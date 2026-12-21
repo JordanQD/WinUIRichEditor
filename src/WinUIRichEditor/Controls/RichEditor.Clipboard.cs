@@ -717,8 +717,8 @@ public partial class RichEditor
             inl.Parent = tail;
             tail.Inlines.Add(inl);
         }
-        if (tail.Inlines.Count == 0) tail.Inlines.Add(new Run { Text = "" });
-        if (p.Inlines.Count == 0) p.Inlines.Add(new Run { Text = "" });
+        if (tail.Inlines.Count == 0) tail.Inlines.Add(new Run { Text = "", FontSize = DefaultFontSize });
+        if (p.Inlines.Count == 0) p.Inlines.Add(new Run { Text = "", FontSize = DefaultFontSize });
         block.Parent = p.Parent;
         tail.Parent = p.Parent;
         container.Insert(idx + 1, block);
@@ -1047,6 +1047,7 @@ public partial class RichEditor
             TextAlignment = p.TextAlignment, LineHeight = p.LineHeight, LineSpacing = p.LineSpacing,
             ListType = p.ListType, ListMarker = p.ListMarker, HeadingLevel = p.HeadingLevel,
             Background = p.Background, Indent = p.Indent, IsQuote = p.IsQuote, ListLevel = p.ListLevel,
+            IsChecked = p.IsChecked,
         };
         int idx = 0;
         foreach (var inl in p.Inlines)
@@ -1086,6 +1087,8 @@ public partial class RichEditor
 
         if (pasted.Count == 1 && pasted[0] is Paragraph onlyP)
         {
+            if (GetParagraphLength(p) == 0 && p.ListType == ListKind.None && p.HeadingLevel == 0)
+                p.CopyFormatFrom(onlyP);
             InsertInlinesAtCaret(onlyP.Inlines);
             UpdateParents(Document);
             return;
@@ -1149,8 +1152,8 @@ public partial class RichEditor
             TidyPasted(tail);
             caretInTail = true;
         }
-        if (tail.Inlines.Count == 0) tail.Inlines.Add(new Run { Text = "" });
-        if (p.Inlines.Count == 0) p.Inlines.Add(new Run { Text = "" });
+        if (tail.Inlines.Count == 0) tail.Inlines.Add(new Run { Text = "", FontSize = DefaultFontSize });
+        if (p.Inlines.Count == 0) p.Inlines.Add(new Run { Text = "", FontSize = DefaultFontSize });
 
         int insertAt = idx + 1;
         foreach (var b in middle) { b.Parent = owner; container.Insert(insertAt++, b); }

@@ -1131,7 +1131,7 @@ public partial class RichEditor
             src.Text = (src.Text ?? "").Insert(into, text);
             return;
         }
-        var run = src != null ? (Run)src.Clone() : new Run();
+        var run = src != null ? (Run)src.Clone() : new Run { FontSize = DefaultFontSize };
         // No text in the paragraph to take a format from: in a heading the typed text gets the heading's
         // preset, which the caret report and the caret size already assume.
         if (src == null && HeadingStyle.IsHeading(p.HeadingLevel)) HeadingStyle.ApplyPreset(run, p.HeadingLevel);
@@ -1299,7 +1299,7 @@ public partial class RichEditor
     {
         if (length <= 0) return;
         new TextRange(new TextPointer(p, index), new TextPointer(p, index + length)).Delete();
-        if (p.Inlines.Count == 0) p.Inlines.Add(new Run { Text = "", Parent = p });
+        if (p.Inlines.Count == 0) p.Inlines.Add(new Run { Text = "", FontSize = DefaultFontSize, Parent = p });
     }
 
     // The block list that OWNS a block: Document.Blocks at the top level, the cell's own list inside a
@@ -1418,7 +1418,7 @@ public partial class RichEditor
         // The text carried into the new body paragraph leaves the heading's format behind; a heading left
         // empty keeps it on its empty run, so typing there still writes heading text.
         HeadingStyle.Retype(np, p.HeadingLevel, 0, DefaultFontSize);
-        if (np.Inlines.Count == 0) np.Inlines.Add(new Run { Text = "" });
+        if (np.Inlines.Count == 0) np.Inlines.Add(new Run { Text = "", FontSize = DefaultFontSize });
         if (p.Inlines.Count == 0) p.Inlines.Add(HeadingStyle.EmptyRun(p.HeadingLevel));
         np.Parent = p.Parent;
         container.Insert(idx + 1, np);
